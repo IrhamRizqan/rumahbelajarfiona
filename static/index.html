@@ -409,21 +409,24 @@
                 <button onclick="submitNewLog()">Simpan Laporan</button>
             </div>
 
-            <div id="admin-tab-history" class="card hidden">
-                <div class="card-header">
-                    <div class="card-title-group">
-                        <span style="color: var(--primary); display: flex;">
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                stroke-width="2.2">
-                                <circle cx="12" cy="12" r="10" />
-                                <polyline points="12 6 12 12 16 14" />
-                            </svg>
-                        </span>
-                        <h2>Semua Riwayat Belajar</h2>
+            <div id="admin-tab-history" class="hidden">
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title-group">
+                            <span style="color: var(--primary); display: flex;">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2.2">
+                                    <circle cx="12" cy="12" r="10" />
+                                    <polyline points="12 6 12 12 16 14" />
+                                </svg>
+                            </span>
+                            <h2>Semua Riwayat Belajar</h2>
+                        </div>
+                        <button class="pill-action" onclick="switchAdminTab('input')">+ Catat Baru</button>
                     </div>
-                    <button class="pill-action" onclick="switchAdminTab('input')">+ Catat Baru</button>
+                    <div id="admin-logs-list"></div>
+                    <div id="admin-logs-pagination" class="pagination-bar"></div>
                 </div>
-                <div id="admin-logs-list"></div>
             </div>
 
             <div id="admin-tab-students" class="hidden">
@@ -682,6 +685,8 @@
         let adminStudentsCache = [];
         let annTargetAll = true;
         let adminDataState = { students: [], logs: [], announcements: [] };
+        let historyCurrentPage = 1;
+        const HISTORY_PER_PAGE = 8;
         let pendingConfirmAction = null;
         let editProofBlob = null;
         let editRemoveExistingProof = false;
@@ -1178,6 +1183,108 @@
             renderAdminData(data);
         }
 
+        function buildPaginationNumbers(current, total) {
+            if (total <= 5) {
+                return Array.from({ length: total }, (_, i) => i + 1);
+            }
+            if (current <= 3) {
+                return [1, 2, 3, 4, "...", total];
+            }
+            if (current >= total - 2) {
+                return [1, "...", total - 3, total - 2, total - 1, total];
+            }
+            return [1, "...", current - 1, current, current + 1, "...", total];
+        }
+
+        function goToHistoryPage(page) {
+            const totalPages = Math.max(1, Math.ceil((adminDataState.logs || []).length / HISTORY_PER_PAGE));
+            const target = Math.min(Math.max(1, Number(page)), totalPages);
+            if (target === historyCurrentPage) return;
+
+            historyCurrentPage = target;
+            renderHistoryLogs();
+
+            const historyTab = document.getElementById("admin-tab-history");
+            if (historyTab) {
+                historyTab.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+        }
+
+        function renderHistoryLogs() {
+            const logsEl = document.getElementById("admin-logs-list");
+            const pagEl = document.getElementById("admin-logs-pagination");
+            const allLogs = adminDataState.logs || [];
+
+            if (allLogs.length === 0) {
+                logsEl.innerHTML = `<p class="sub" style="margin-bottom:0;">Belum ada data.</p>`;
+                if (pagEl) pagEl.innerHTML = "";
+                return;
+            }
+
+            const totalItems = allLogs.length;
+            const totalPages = Math.max(1, Math.ceil(totalItems / HISTORY_PER_PAGE));
+            if (historyCurrentPage > totalPages) historyCurrentPage = totalPages;
+            if (historyCurrentPage < 1) historyCurrentPage = 1;
+
+            const startIdx = (historyCurrentPage - 1) * HISTORY_PER_PAGE;
+            const endIdx = Math.min(startIdx + HISTORY_PER_PAGE, totalItems);
+            const pageLogs = allLogs.slice(startIdx, endIdx);
+
+            logsEl.innerHTML = pageLogs.map(l => {
+                const isHadir = l.attendance_status === "Hadir";
+                const badgeClass = isHadir ? "badge-hadir" : (l.attendance_status === "Izin" ? "badge-izin" : "badge-absent");
+                const timeText = l.logged_at ? ` • ${escapeHtml(l.logged_at)}` : "";
+                const safeId = Number(l.id);
+
+                return `
+               <div class="timeline-item">
+                 <div class="timeline-dot ${isHadir ? "icon-purple" : "icon-amber"}">
+                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                 </div>
+                 <div class="timeline-body">
+                   <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                     <div class="timeline-meta">
+                       ${escapeHtml(l.student_name)} • ${escapeHtml(formatDateIndo(l.date))}${timeText}
+                       <span class="badge ${badgeClass}">${escapeHtml(l.attendance_status)}</span>
+                       ${l.score !== null ? `<span class="badge badge-score">Nilai: ${escapeHtml(l.score)}</span>` : ""}
+                     </div>
+                     <div class="log-action-group">
+                       <button type="button" class="btn-edit" onclick="openEditModal(${safeId})">Edit</button>
+                       <button type="button" class="danger" onclick="deleteLog(${safeId})">Hapus</button>
+                     </div>
+                   </div>
+                   ${isHadir ? `<div class="timeline-title">${escapeHtml(l.topic || "-")}</div>` : ""}
+                   ${l.notes ? `<div class="timeline-notes">${escapeHtml(l.notes)}</div>` : ""}
+                   ${l.has_proof ? `<button type="button" class="proof-view-btn" onclick="openProofModal('admin', ${safeId}, this)">Lihat Bukti Absensi</button>` : ""}
+                 </div>
+               </div>
+             `;
+            }).join("");
+
+            if (!pagEl) return;
+            if (totalPages <= 1) {
+                pagEl.innerHTML = `<div class="pagination-info">Menampilkan ${totalItems} dari ${totalItems} riwayat</div>`;
+                return;
+            }
+
+            const pageButtons = buildPaginationNumbers(historyCurrentPage, totalPages).map(p => {
+                if (p === "...") {
+                    return `<span class="pagination-ellipsis">…</span>`;
+                }
+                const activeClass = p === historyCurrentPage ? "active" : "";
+                return `<button type="button" class="page-btn ${activeClass}" onclick="goToHistoryPage(${p})">${p}</button>`;
+            }).join("");
+
+            pagEl.innerHTML = `
+             <div class="pagination-info">Menampilkan ${startIdx + 1}–${endIdx} dari ${totalItems} riwayat</div>
+             <div class="pagination-controls">
+                 <button type="button" class="page-btn" onclick="goToHistoryPage(${historyCurrentPage - 1})" ${historyCurrentPage === 1 ? "disabled" : ""}>← Prev</button>
+                 ${pageButtons}
+                 <button type="button" class="page-btn" onclick="goToHistoryPage(${historyCurrentPage + 1})" ${historyCurrentPage === totalPages ? "disabled" : ""}>Next →</button>
+             </div>
+         `;
+        }
+
         function renderAdminData(data) {
             adminDataState = data;
             adminLogsCache = data.logs;
@@ -1237,40 +1344,7 @@
 
             document.getElementById("edit-student").innerHTML = studentOptionsHtml;
 
-            const logsEl = document.getElementById("admin-logs-list");
-            logsEl.innerHTML = data.logs.length === 0
-                ? `<p class="sub" style="margin-bottom:0;">Belum ada data.</p>`
-                : data.logs.map(l => {
-                    const isHadir = l.attendance_status === "Hadir";
-                    const badgeClass = isHadir ? "badge-hadir" : (l.attendance_status === "Izin" ? "badge-izin" : "badge-absent");
-                    const timeText = l.logged_at ? ` • ${escapeHtml(l.logged_at)}` : "";
-                    const safeId = Number(l.id);
-
-                    return `
-                      <div class="timeline-item">
-                        <div class="timeline-dot ${isHadir ? "icon-purple" : "icon-amber"}">
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-                        </div>
-                        <div class="timeline-body">
-                          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-                            <div class="timeline-meta">
-                              ${escapeHtml(l.student_name)} • ${escapeHtml(formatDateIndo(l.date))}${timeText}
-                              <span class="badge ${badgeClass}">${escapeHtml(l.attendance_status)}</span>
-                              ${l.score !== null ? `<span class="badge badge-score">Nilai: ${escapeHtml(l.score)}</span>` : ""}
-                            </div>
-                            <!-- 3. Tambah tombol Edit di sebelah tombol Hapus -->
-                            <div class="log-action-group">
-                              <button type="button" class="btn-edit" onclick="openEditModal(${safeId})">Edit</button>
-                              <button type="button" class="danger" onclick="deleteLog(${safeId}, this)">Hapus</button>
-                            </div>
-                          </div>
-                          ${isHadir ? `<div class="timeline-title">${escapeHtml(l.topic || "-")}</div>` : ""}
-                          ${l.notes ? `<div class="timeline-notes">${escapeHtml(l.notes)}</div>` : ""}
-                          ${l.has_proof ? `<button type="button" class="proof-view-btn" onclick="openProofModal('admin', ${safeId}, this)">Lihat Bukti Absensi</button>` : ""}
-                        </div>
-                      </div>
-                    `;
-                }).join("");
+            renderHistoryLogs();
 
             adminStudentsCache = data.students;
             const schedEl = document.getElementById("admin-students-list");
@@ -1397,6 +1471,7 @@
                 clearProofFile();
                 clearProofFile();
                 const updatedData = await res.json();
+                historyCurrentPage = 1;
                 renderAdminData(updatedData);
                 switchAdminTab("overview");
                 showAdminNotif("success", "Laporan tersimpan!");
