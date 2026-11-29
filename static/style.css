@@ -880,3 +880,91 @@ button.btn-edit:hover {
     max-height: 88vh;
     overflow-y: auto;
 }
+
+/* ================= MENU SISWA & STATISTIK KEHADIRAN ================= */
+.student-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.student-name-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.student-name-title {
+    font-size: 1.08rem;
+    font-weight: 800;
+    color: var(--purple-dark);
+}
+
+.attendance-pct-pill {
+    background: var(--green-soft);
+    color: var(--green-text);
+    font-size: 0.75rem;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 999px;
+}
+
+.attendance-pct-pill.mid {
+    background: var(--amber-soft);
+    color: var(--amber-text);
+}
+
+.attendance-pct-pill.low {
+    background: var(--red-soft);
+    color: var(--red-text);
+}
+
+.student-meta-box {
+    font-size: 0.83rem;
+    color: var(--text-muted);
+    background: #faf5ff;
+    border: 1px solid #ede9fe;
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+}
+
+.student-meta-box strong {
+    color: var(--text-main);
+}
+
+.student-att-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.att-pill {
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 5px 11px;
+    border-radius: 10px;
+}
+
+.att-pill-hadir {
+    background: var(--green-soft);
+    color: var(--green-text);
+}
+
+.att-pill-izin {
+    background: var(--amber-soft);
+    color: var(--amber-text);
+}
+
+.att-pill-sakit {
+    background: var(--primary-soft);
+    color: var(--purple-dark);
+}
+
+.att-pill-alpa {
+    background: var(--red-soft);
+    color: var(--red-text);
+}

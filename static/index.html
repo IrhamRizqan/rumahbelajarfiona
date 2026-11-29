@@ -186,14 +186,14 @@
                         </svg>
                         Riwayat Belajar
                     </button>
-                    <button class="nav-item" id="nav-btn-schedule" onclick="switchAdminTab('schedule')">
+                    <button class="nav-item" id="nav-btn-students" onclick="switchAdminTab('students')">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                            <rect x="3" y="4" width="18" height="18" rx="2" />
-                            <line x1="16" y1="2" x2="16" y2="6" />
-                            <line x1="8" y1="2" x2="8" y2="6" />
-                            <line x1="3" y1="10" x2="21" y2="10" />
+                            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                            <circle cx="9" cy="7" r="4" />
+                            <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
                         </svg>
-                        Jadwal & Kode
+                        Siswa
                     </button>
                 </nav>
             </div>
@@ -283,7 +283,7 @@
                                 </span>
                                 <h2>Jadwal Les Rutin</h2>
                             </div>
-                            <button class="pill-action" onclick="switchAdminTab('schedule')">Atur →</button>
+                            <button class="pill-action" onclick="switchAdminTab('students')">Atur →</button>
                         </div>
                         <div id="overview-schedule-list"></div>
                     </div>
@@ -416,7 +416,25 @@
                 <div id="admin-logs-list"></div>
             </div>
 
-            <div id="admin-tab-schedule" class="hidden">
+            <div id="admin-tab-students" class="hidden">
+                <div class="card">
+                    <div class="card-header" style="margin-bottom: 0;">
+                        <div class="card-title-group">
+                            <span style="color: var(--primary); display: flex;">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2.2">
+                                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                                    <circle cx="9" cy="7" r="4" />
+                                    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                                </svg>
+                            </span>
+                            <h2>Data & Kehadiran Siswa</h2>
+                        </div>
+                        <button type="button" class="pill-action" onclick="openStudentModal()">+ Tambah Siswa</button>
+                    </div>
+                </div>
+
                 <div id="admin-students-list" class="dashboard-grid"></div>
             </div>
         </main>
@@ -518,10 +536,38 @@
         </div>
     </div>
 
+    <!-- MODAL TAMBAH / EDIT SISWA -->
+    <div id="student-modal" class="modal-backdrop hidden" onclick="if(event.target === this) closeStudentModal()">
+        <div class="modal-card modal-card-scroll">
+            <div class="modal-header">
+                <div class="modal-title" id="student-modal-title">Tambah Siswa Baru</div>
+                <button type="button" class="secondary" style="width: auto; padding: 6px 12px; font-size: 0.8rem;"
+                    onclick="closeStudentModal()">Batal</button>
+            </div>
+
+            <input type="hidden" id="student-form-id" />
+
+            <label for="student-form-name">Nama Siswa</label>
+            <input type="text" id="student-form-name" placeholder="Contoh: Sahla" maxlength="100" />
+
+            <label for="student-form-days">Hari Les Rutin</label>
+            <input type="text" id="student-form-days" placeholder="Contoh: Senin, Rabu, Kamis" maxlength="100" />
+
+            <label for="student-form-time">Jam Les</label>
+            <input type="text" id="student-form-time" placeholder="Contoh: 15:30 - 17:00" maxlength="50" />
+
+            <label for="student-form-code">Kode Akses Orang Tua</label>
+            <input type="text" id="student-form-code" placeholder="Contoh: SAHLA2026 (huruf/angka tanpa spasi)"
+                maxlength="32" autocapitalize="characters" />
+
+            <button type="button" id="btn-save-student" onclick="submitStudentForm()">Simpan Data Siswa</button>
+        </div>
+    </div>
     <script>
         let teacherToken = localStorage.getItem("teacher_token") || "";
         let selectedProofBlob = null;
         let adminLogsCache = [];
+        let adminStudentsCache = [];
         let editProofBlob = null;
         let editRemoveExistingProof = false;
 
@@ -831,7 +877,7 @@
         }
 
         function switchAdminTab(tab) {
-            ["overview", "input", "history", "schedule"].forEach(t => {
+            ["overview", "input", "history", "students"].forEach(t => {
                 document.getElementById(`admin-tab-${t}`).classList.add("hidden");
                 document.getElementById(`nav-btn-${t}`).classList.remove("active");
             });
@@ -950,22 +996,48 @@
                     `;
                 }).join("");
 
+            adminStudentsCache = data.students;
             const schedEl = document.getElementById("admin-students-list");
-            schedEl.innerHTML = data.students.map(s => {
-                const safeId = Number(s.id);
-                return `
-                    <div class="card" style="margin-bottom: 0;">
-                      <h2 style="margin-bottom: 12px; color: var(--primary);">${escapeHtml(s.name)}</h2>
-                      <label>Hari Les Rutin</label>
-                      <input type="text" id="sched-days-${safeId}" value="${escapeHtml(s.schedule_days)}" maxlength="100" />
-                      <label>Jam Les</label>
-                      <input type="text" id="sched-time-${safeId}" value="${escapeHtml(s.schedule_time)}" maxlength="50" />
-                      <label>Kode Akses Orang Tua</label>
-                      <input type="text" id="sched-code-${safeId}" value="${escapeHtml(s.access_code)}" maxlength="32" autocapitalize="characters" />
-                      <button onclick="saveSchedule(${safeId}, this)">Simpan Perubahan ${escapeHtml(s.name)}</button>
-                    </div>
-                `;
-            }).join("");
+            schedEl.innerHTML = data.students.length === 0
+                ? `<div class="card"><p class="sub" style="margin-bottom:0;">Belum ada data siswa. Klik "+ Tambah Siswa" untuk menambahkan.</p></div>`
+                : data.students.map(s => {
+                    const safeId = Number(s.id);
+                    const sLogs = data.logs.filter(l => Number(l.student_id) === safeId);
+                    const hadir = sLogs.filter(l => l.attendance_status === "Hadir").length;
+                    const izin = sLogs.filter(l => l.attendance_status === "Izin").length;
+                    const sakit = sLogs.filter(l => l.attendance_status === "Sakit").length;
+                    const alpa = sLogs.filter(l => l.attendance_status === "Alpa").length;
+                    const total = sLogs.length;
+                    const pct = total > 0 ? Math.round((hadir / total) * 100) : 0;
+                    const pctClass = total === 0 ? "" : (pct >= 80 ? "" : (pct >= 50 ? "mid" : "low"));
+
+                    return `
+                   <div class="card" style="margin-bottom: 0;">
+                     <div class="student-card-top">
+                       <div class="student-name-group">
+                         <span class="student-name-title">${escapeHtml(s.name)}</span>
+                         <span class="attendance-pct-pill ${pctClass}">${pct}% Kehadiran</span>
+                       </div>
+                       <div class="log-action-group">
+                         <button type="button" class="btn-edit" onclick="openStudentModal(${safeId})">Edit</button>
+                         <button type="button" class="danger" onclick="deleteStudent(${safeId}, this)">Hapus</button>
+                       </div>
+                     </div>
+
+                     <div class="student-meta-box">
+                       <div><strong>Jadwal:</strong> ${escapeHtml(s.schedule_days)} (${escapeHtml(s.schedule_time)})</div>
+                       <div style="margin-top: 3px;"><strong>Kode Akses:</strong> ${escapeHtml(s.access_code)}</div>
+                     </div>
+
+                     <div class="student-att-pills">
+                       <span class="att-pill att-pill-hadir">${hadir} Hadir</span>
+                       <span class="att-pill att-pill-izin">${izin} Izin</span>
+                       <span class="att-pill att-pill-sakit">${sakit} Sakit</span>
+                       ${alpa > 0 ? `<span class="att-pill att-pill-alpa">${alpa} Alpa</span>` : ""}
+                     </div>
+                   </div>
+               `;
+                }).join("");
         }
 
         async function submitNewLog() {
@@ -1151,18 +1223,60 @@
             }
         }
 
-        async function saveSchedule(studentId, btn) {
-            const safeId = Number(studentId);
+        function openStudentModal(studentId = null) {
+            const idInput = document.getElementById("student-form-id");
+            const titleEl = document.getElementById("student-modal-title");
+            const btnEl = document.getElementById("btn-save-student");
+
+            if (studentId) {
+                const student = adminStudentsCache.find(s => Number(s.id) === Number(studentId));
+                if (!student) return;
+                idInput.value = Number(student.id);
+                titleEl.textContent = `Edit Data ${student.name}`;
+                btnEl.textContent = "Simpan Perubahan";
+                document.getElementById("student-form-name").value = student.name;
+                document.getElementById("student-form-days").value = student.schedule_days;
+                document.getElementById("student-form-time").value = student.schedule_time;
+                document.getElementById("student-form-code").value = student.access_code;
+            } else {
+                idInput.value = "";
+                titleEl.textContent = "Tambah Siswa Baru";
+                btnEl.textContent = "Tambah Siswa";
+                document.getElementById("student-form-name").value = "";
+                document.getElementById("student-form-days").value = "";
+                document.getElementById("student-form-time").value = "";
+                document.getElementById("student-form-code").value = "";
+            }
+
+            document.getElementById("student-modal").classList.remove("hidden");
+        }
+
+        function closeStudentModal() {
+            document.getElementById("student-modal").classList.add("hidden");
+        }
+
+        async function submitStudentForm() {
+            const btn = document.getElementById("btn-save-student");
+            const existingId = document.getElementById("student-form-id").value;
             const payload = {
-                schedule_days: document.getElementById(`sched-days-${safeId}`).value,
-                schedule_time: document.getElementById(`sched-time-${safeId}`).value,
-                access_code: document.getElementById(`sched-code-${safeId}`).value
+                name: document.getElementById("student-form-name").value.trim(),
+                schedule_days: document.getElementById("student-form-days").value.trim(),
+                schedule_time: document.getElementById("student-form-time").value.trim(),
+                access_code: document.getElementById("student-form-code").value.trim().toUpperCase()
             };
+
+            if (!payload.name || !payload.schedule_days || !payload.schedule_time || !payload.access_code) {
+                showAdminNotif("error", "Semua kolom data siswa wajib diisi.");
+                return;
+            }
+
+            const url = existingId ? `/api/admin/students/${Number(existingId)}` : "/api/admin/students";
+            const method = existingId ? "PUT" : "POST";
 
             setBtnLoading(btn, true, "Menyimpan...");
             try {
-                const res = await fetch(`/api/admin/students/${safeId}`, {
-                    method: "PUT",
+                const res = await fetch(url, {
+                    method,
                     headers: {
                         "Content-Type": "application/json",
                         "X-Teacher-Pin": teacherToken
@@ -1171,11 +1285,37 @@
                 });
                 if (!res.ok) {
                     const errDetail = await parseErrorResponse(res);
-                    showAdminNotif("error", "Gagal memperbarui jadwal.", errDetail);
+                    showAdminNotif("error", "Gagal menyimpan data siswa.", errDetail);
+                    return;
+                }
+                closeStudentModal();
+                await loadAdminData();
+                showAdminNotif("success", existingId ? "Data siswa berhasil diperbarui!" : "Siswa baru berhasil ditambahkan!");
+            } catch (err) {
+                showAdminNotif("error", "Gagal terhubung ke server.", err.message);
+            } finally {
+                setBtnLoading(btn, false);
+            }
+        }
+
+        async function deleteStudent(studentId, btn) {
+            const student = adminStudentsCache.find(s => Number(s.id) === Number(studentId));
+            const label = student ? student.name : "siswa ini";
+            if (!confirm(`Hapus ${label}? Semua riwayat belajar dan foto bukti absensi milik ${label} juga akan terhapus permanen.`)) return;
+
+            setBtnLoading(btn, true, "Menghapus...");
+            try {
+                const res = await fetch(`/api/admin/students/${Number(studentId)}`, {
+                    method: "DELETE",
+                    headers: { "X-Teacher-Pin": teacherToken }
+                });
+                if (!res.ok) {
+                    const errDetail = await parseErrorResponse(res);
+                    showAdminNotif("error", "Gagal menghapus siswa.", errDetail);
                     return;
                 }
                 await loadAdminData();
-                showAdminNotif("success", "Jadwal & kode akses berhasil diperbarui!");
+                showAdminNotif("success", `Data ${label} berhasil dihapus.`);
             } catch (err) {
                 showAdminNotif("error", "Gagal terhubung ke server.", err.message);
             } finally {

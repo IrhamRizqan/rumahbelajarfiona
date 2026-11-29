@@ -259,7 +259,8 @@ class LogCreate(BaseModel):
         return cleaned
 
 
-class ScheduleUpdate(BaseModel):
+class StudentPayload(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
     schedule_days: str = Field(..., min_length=2, max_length=100)
     schedule_time: str = Field(..., min_length=3, max_length=50)
     access_code: str = Field(
@@ -662,8 +663,49 @@ def delete_log(log_id: int):
     return {"status": "deleted"}
 
 
+@app.post("/api/admin/students", dependencies=[Depends(verify_teacher)])
+def create_student(payload: StudentPayload):
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT id FROM students WHERE UPPER(access_code) = UPPER(%s)",
+            (payload.access_code.strip(),),
+        )
+        if cur.fetchone():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Kode akses tersebut sudah digunakan oleh murid lain.",
+            )
+
+        cur.execute(
+            """
+            INSERT INTO students (name, schedule_days, schedule_time, access_code)
+            VALUES (%s, %s, %s, UPPER(%s))
+            """,
+            (
+                payload.name.strip(),
+                payload.schedule_days.strip(),
+                payload.schedule_time.strip(),
+                payload.access_code.strip(),
+            ),
+        )
+        conn.commit()
+    except psycopg2.IntegrityError:
+        conn.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Kode akses tersebut sudah digunakan oleh murid lain.",
+        )
+    finally:
+        cur.close()
+        conn.close()
+
+    return {"status": "created"}
+
+
 @app.put("/api/admin/students/{student_id}", dependencies=[Depends(verify_teacher)])
-def update_student_schedule(student_id: int, payload: ScheduleUpdate):
+def update_student_schedule(student_id: int, payload: StudentPayload):
     if student_id <= 0:
         raise HTTPException(status_code=400, detail="ID murid tidak valid.")
 
@@ -671,12 +713,23 @@ def update_student_schedule(student_id: int, payload: ScheduleUpdate):
     cur = conn.cursor()
     try:
         cur.execute(
+            "SELECT id FROM students WHERE UPPER(access_code) = UPPER(%s) AND id != %s",
+            (payload.access_code.strip(), student_id),
+        )
+        if cur.fetchone():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Kode akses tersebut sudah digunakan oleh murid lain.",
+            )
+
+        cur.execute(
             """
             UPDATE students
-            SET schedule_days = %s, schedule_time = %s, access_code = UPPER(%s)
+            SET name = %s, schedule_days = %s, schedule_time = %s, access_code = UPPER(%s)
             WHERE id = %s
             """,
             (
+                payload.name.strip(),
                 payload.schedule_days.strip(),
                 payload.schedule_time.strip(),
                 payload.access_code.strip(),
@@ -695,6 +748,37 @@ def update_student_schedule(student_id: int, payload: ScheduleUpdate):
         conn.close()
 
     return {"status": "updated"}
+
+
+@app.delete("/api/admin/students/{student_id}", dependencies=[Depends(verify_teacher)])
+def delete_student(student_id: int):
+    if student_id <= 0:
+        raise HTTPException(status_code=400, detail="ID murid tidak valid.")
+
+    conn = get_db()
+    cur = conn.cursor()
+    proof_paths: list[str] = []
+    try:
+        cur.execute(
+            "SELECT proof_path FROM learning_logs WHERE student_id = %s AND proof_path IS NOT NULL",
+            (student_id,),
+        )
+        proof_paths = [row["proof_path"] for row in cur.fetchall() if row.get("proof_path")]
+
+        cur.execute("DELETE FROM learning_logs WHERE student_id = %s", (student_id,))
+        cur.execute("DELETE FROM students WHERE id = %s", (student_id,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cur.close()
+        conn.close()
+
+    for path in proof_paths:
+        delete_proof_from_supabase(path)
+
+    return {"status": "deleted"}
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
