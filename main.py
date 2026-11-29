@@ -283,6 +283,11 @@ def serve_home():
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def serve_favicon():
+    return FileResponse(STATIC_DIR / "icon.jpeg")
+
+
 @app.get("/api/portal/{access_code}")
 def get_parent_portal(access_code: str, request: Request):
     enforce_rate_limit(request, "parent_portal", max_hits=15, window_sec=60)
