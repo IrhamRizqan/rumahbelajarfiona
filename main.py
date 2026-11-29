@@ -285,7 +285,7 @@ def serve_home():
 
 @app.get("/favicon.ico", include_in_schema=False)
 def serve_favicon():
-    return FileResponse(STATIC_DIR / "icon.jpeg")
+    return FileResponse(STATIC_DIR / "icon.png")
 
 
 @app.get("/api/portal/{access_code}")
