@@ -968,3 +968,145 @@ button.btn-edit:hover {
     background: var(--red-soft);
     color: var(--red-text);
 }
+
+/* ================= FITUR PENGUMUMAN & TARGET PICKER ================= */
+.announcement-banner-card {
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    border: 1.5px solid #fcd34d;
+    border-radius: 18px;
+    padding: 16px 18px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow-card);
+}
+
+.announcement-banner-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.announcement-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #f59e0b;
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 999px;
+}
+
+.announcement-date {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: #92400e;
+}
+
+.announcement-title {
+    font-size: 1rem;
+    font-weight: 800;
+    color: #78350f;
+    margin-bottom: 4px;
+}
+
+.announcement-body {
+    font-size: 0.86rem;
+    color: #78350f;
+    white-space: pre-line;
+    line-height: 1.5;
+}
+
+.target-mode-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.target-mode-card {
+    border: 1.5px solid var(--border-soft);
+    background: #faf5ff;
+    border-radius: 14px;
+    padding: 12px;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.15s ease;
+}
+
+.target-mode-card.selected {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.14);
+}
+
+.target-mode-title {
+    font-size: 0.86rem;
+    font-weight: 800;
+    color: var(--purple-dark);
+}
+
+.target-mode-sub {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    margin-top: 2px;
+}
+
+.student-check-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 16px;
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.student-check-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    background: #ffffff;
+    border: 1.5px solid var(--border-soft);
+    border-radius: 12px;
+    cursor: pointer;
+    margin-bottom: 0;
+}
+
+.student-check-item input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--primary);
+    -webkit-appearance: checkbox;
+    appearance: checkbox;
+    flex-shrink: 0;
+}
+
+.wa-share-btn {
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    background: #dcfce7;
+    color: #15803d;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    border: none;
+}
+
+.wa-share-btn:hover {
+    background: #bbf7d0;
+}
+
+@media (max-width: 820px) {
+    .nav-list .nav-item:last-child:nth-child(odd) {
+        grid-column: span 2;
+    }
+}

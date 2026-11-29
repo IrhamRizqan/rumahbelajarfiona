@@ -7,7 +7,7 @@
     ],
     "routes": [
         {
-            "src": "/(.*)",
+            "src": "/(?!_vercel/)(.*)",
             "dest": "main.py"
         }
     ]

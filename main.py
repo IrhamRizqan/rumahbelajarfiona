@@ -17,6 +17,7 @@ from psycopg2.extras import RealDictCursor
 from fastapi import FastAPI, HTTPException, Header, Depends, status, Request, Form, File, UploadFile
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, field_validator
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -28,6 +29,7 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 TEACHER_PIN = os.getenv("TEACHER_PIN", "").strip()
@@ -199,8 +201,8 @@ async def add_security_headers(request: Request, call_next):
         "script-src 'self' 'unsafe-inline' https://vercel.live; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://vercel.live; "
         "font-src 'self' https://fonts.gstatic.com https://vercel.live; "
-        "img-src 'self' data: blob: https://*.supabase.co https://vercel.live; "
-        "connect-src 'self' https://vercel.live wss://ws-us3.pusher.com; "
+        "img-src 'self' data: blob: https://*.supabase.co https://vercel.live https://vercel.com; "
+        "connect-src 'self' https://vercel.live https://vitals.vercel-insights.com wss://ws-us3.pusher.com; "
         "frame-src 'self' https://vercel.live; "
         "frame-ancestors 'none'; "
         "base-uri 'self'; "
@@ -223,10 +225,32 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
 
 
+_db_conn = None
+
+
 def get_db():
+    global _db_conn
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL belum diatur di environment variables.")
-    return psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
+    try:
+        if _db_conn is not None and _db_conn.closed == 0:
+            with _db_conn.cursor() as test_cur:
+                test_cur.execute("SELECT 1")
+            _db_conn.rollback()
+            return _db_conn
+    except Exception:
+        try:
+            _db_conn.close()
+        except Exception:
+            pass
+        _db_conn = None
+
+    _db_conn = psycopg2.connect(
+        DATABASE_URL,
+        cursor_factory=RealDictCursor,
+        connect_timeout=10,
+    )
+    return _db_conn
 
 
 # --- Schemas ---
@@ -267,6 +291,11 @@ class StudentPayload(BaseModel):
         ..., min_length=5, max_length=32, pattern=r"^[A-Za-z0-9_-]+$"
     )
 
+class AnnouncementCreate(BaseModel):
+    title: str = Field(..., min_length=3, max_length=150)
+    content: str = Field(..., min_length=5, max_length=2000)
+    target_all: bool = True
+    target_student_ids: list[int] = Field(default_factory=list)
 
 def verify_teacher(request: Request, x_teacher_pin: str = Header(None)):
     enforce_rate_limit(request, "admin_api", max_hits=60, window_sec=60)
@@ -330,6 +359,24 @@ def get_parent_portal(access_code: str, request: Request):
             item = dict(row)
             item["has_proof"] = bool(item.pop("proof_path", None))
             logs.append(item)
+
+        cur.execute(
+            """
+            SELECT id, title, content, created_at
+            FROM announcements
+            WHERE target_all = TRUE OR %s = ANY(target_student_ids)
+            ORDER BY created_at DESC, id DESC
+            LIMIT 5
+            """,
+            (student["id"],),
+        )
+        wib = timezone(timedelta(hours=7))
+        announcements = []
+        for row in cur.fetchall():
+            item = dict(row)
+            if item.get("created_at"):
+                item["created_at"] = item["created_at"].astimezone(wib).strftime("%d %b %Y, %H:%M")
+            announcements.append(item)
     finally:
         cur.close()
         conn.close()
@@ -357,6 +404,7 @@ def get_parent_portal(access_code: str, request: Request):
 
     return {
         "student": dict(student),
+        "announcements": announcements,
         "summary": {
             "hadir": hadir_count,
             "tidak_masuk": absent_count,
@@ -413,32 +461,51 @@ def teacher_login(payload: TeacherLogin, request: Request):
     return {"status": "ok", "token": create_session_token(secret_pin)}
 
 
+def _build_admin_overview(cur) -> dict:
+    cur.execute("SELECT * FROM students ORDER BY id ASC")
+    students = [dict(row) for row in cur.fetchall()]
+
+    cur.execute(
+        """
+        SELECT l.*, s.name AS student_name
+        FROM learning_logs l
+        JOIN students s ON l.student_id = s.id
+        ORDER BY l.date DESC, l.id DESC
+        """
+    )
+    logs = []
+    for row in cur.fetchall():
+        item = dict(row)
+        item["has_proof"] = bool(item.pop("proof_path", None))
+        logs.append(item)
+
+    cur.execute(
+        """
+        SELECT id, title, content, target_all, target_student_ids, created_at
+        FROM announcements
+        ORDER BY created_at DESC, id DESC
+        LIMIT 20
+        """
+    )
+    wib = timezone(timedelta(hours=7))
+    announcements = []
+    for row in cur.fetchall():
+        item = dict(row)
+        if item.get("created_at"):
+            item["created_at"] = item["created_at"].astimezone(wib).strftime("%d %b %Y, %H:%M")
+        announcements.append(item)
+
+    return {"students": students, "logs": logs, "announcements": announcements}
+
+
 @app.get("/api/admin/overview", dependencies=[Depends(verify_teacher)])
 def admin_overview():
     conn = get_db()
     cur = conn.cursor()
     try:
-        cur.execute("SELECT * FROM students ORDER BY id ASC")
-        students = [dict(row) for row in cur.fetchall()]
-
-        cur.execute(
-            """
-            SELECT l.*, s.name AS student_name
-            FROM learning_logs l
-            JOIN students s ON l.student_id = s.id
-            ORDER BY l.date DESC, l.id DESC
-            """
-        )
-        logs = []
-        for row in cur.fetchall():
-            item = dict(row)
-            item["has_proof"] = bool(item.pop("proof_path", None))
-            logs.append(item)
+        return _build_admin_overview(cur)
     finally:
         cur.close()
-        conn.close()
-
-    return {"students": students, "logs": logs}
 
 
 @app.get("/api/admin/logs/{log_id}/proof", dependencies=[Depends(verify_teacher)])
@@ -525,15 +592,15 @@ async def create_log(
             ),
         )
         conn.commit()
+        overview = _build_admin_overview(cur)
     except Exception:
         conn.rollback()
         delete_proof_from_supabase(proof_path)
         raise
     finally:
         cur.close()
-        conn.close()
 
-    return {"status": "created"}
+    return overview
 
 @app.put("/api/admin/logs/{log_id}", dependencies=[Depends(verify_teacher)])
 async def update_log(
@@ -625,19 +692,19 @@ async def update_log(
             ),
         )
         conn.commit()
+        overview = _build_admin_overview(cur)
     except Exception:
         conn.rollback()
         delete_proof_from_supabase(new_proof_path)
         raise
     finally:
         cur.close()
-        conn.close()
 
     # Hapus foto lama di Supabase Storage jika diganti foto baru atau dihapus
     if old_proof_path and (has_new_file or remove_proof):
         delete_proof_from_supabase(old_proof_path)
 
-    return {"status": "updated"}
+    return overview
 
 @app.delete("/api/admin/logs/{log_id}", dependencies=[Depends(verify_teacher)])
 def delete_log(log_id: int):
@@ -691,6 +758,7 @@ def create_student(payload: StudentPayload):
             ),
         )
         conn.commit()
+        overview = _build_admin_overview(cur)
     except psycopg2.IntegrityError:
         conn.rollback()
         raise HTTPException(
@@ -699,9 +767,8 @@ def create_student(payload: StudentPayload):
         )
     finally:
         cur.close()
-        conn.close()
 
-    return {"status": "created"}
+    return overview
 
 
 @app.put("/api/admin/students/{student_id}", dependencies=[Depends(verify_teacher)])
@@ -737,6 +804,7 @@ def update_student_schedule(student_id: int, payload: StudentPayload):
             ),
         )
         conn.commit()
+        overview = _build_admin_overview(cur)
     except psycopg2.IntegrityError:
         conn.rollback()
         raise HTTPException(
@@ -745,9 +813,8 @@ def update_student_schedule(student_id: int, payload: StudentPayload):
         )
     finally:
         cur.close()
-        conn.close()
 
-    return {"status": "updated"}
+    return overview
 
 
 @app.delete("/api/admin/students/{student_id}", dependencies=[Depends(verify_teacher)])
@@ -768,17 +835,67 @@ def delete_student(student_id: int):
         cur.execute("DELETE FROM learning_logs WHERE student_id = %s", (student_id,))
         cur.execute("DELETE FROM students WHERE id = %s", (student_id,))
         conn.commit()
+        overview = _build_admin_overview(cur)
     except Exception:
         conn.rollback()
         raise
     finally:
         cur.close()
-        conn.close()
 
     for path in proof_paths:
         delete_proof_from_supabase(path)
 
-    return {"status": "deleted"}
+    return overview
+
+@app.post("/api/admin/announcements", dependencies=[Depends(verify_teacher)])
+def create_announcement(payload: AnnouncementCreate):
+    clean_ids = sorted({int(sid) for sid in payload.target_student_ids if int(sid) > 0})
+    if not payload.target_all and not clean_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Pilih minimal satu murid tujuan pengumuman.",
+        )
+
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            """
+            INSERT INTO announcements (title, content, target_all, target_student_ids)
+            VALUES (%s, %s, %s, %s)
+            RETURNING id
+            """,
+            (
+                payload.title.strip(),
+                payload.content.strip(),
+                payload.target_all,
+                [] if payload.target_all else clean_ids,
+            ),
+        )
+        new_id = cur.fetchone()["id"]
+        conn.commit()
+        overview = _build_admin_overview(cur)
+    finally:
+        cur.close()
+
+    return overview
+
+
+@app.delete("/api/admin/announcements/{announcement_id}", dependencies=[Depends(verify_teacher)])
+def delete_announcement(announcement_id: int):
+    if announcement_id <= 0:
+        raise HTTPException(status_code=400, detail="ID pengumuman tidak valid.")
+
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute("DELETE FROM announcements WHERE id = %s", (announcement_id,))
+        conn.commit()
+        overview = _build_admin_overview(cur)
+    finally:
+        cur.close()
+
+    return overview
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
